@@ -1,0 +1,626 @@
+name: Build PA Accounts APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Write project files
+        run: |
+          mkdir -p proj && cd proj
+          cat > settings.gradle <<'__END_OF_FILE__'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "PAAccounts"
+          include ':app'
+          __END_OF_FILE__
+          cat > build.gradle <<'__END_OF_FILE__'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          __END_OF_FILE__
+          cat > gradle.properties <<'__END_OF_FILE__'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=false
+          __END_OF_FILE__
+          mkdir -p app
+          cat > app/build.gradle <<'__END_OF_FILE__'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.salim.paaccounts'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.salim.paaccounts'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              signingConfigs {
+                  fixed {
+                      storeFile file('signing.keystore')
+                      storePassword 'paaccounts'
+                      keyAlias 'pa'
+                      keyPassword 'paaccounts'
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.fixed
+                  }
+                  debug {
+                      signingConfig signingConfigs.fixed
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              lint {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+          }
+          __END_OF_FILE__
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'__END_OF_FILE__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+                  android:maxSdkVersion="28" />
+
+              <application
+                  android:label="PA Accounts"
+                  android:icon="@drawable/ic_launcher"
+                  android:roundIcon="@drawable/ic_launcher"
+                  android:theme="@android:style/Theme.Material.Light.DarkActionBar"
+                  android:allowBackup="false"
+                  android:supportsRtl="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          __END_OF_FILE__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'__END_OF_FILE__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#1D9CD3" android:pathData="M24,8h60a16,16 0,0 1,16 16v60a16,16 0,0 1,-16 16h-60a16,16 0,0 1,-16 -16v-60a16,16 0,0 1,16 -16z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M42,30a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M24,76c0,-12 8,-20 18,-20s18,8 18,20z"/>
+              <path android:fillColor="#FFD43B" android:pathData="M70,38a8,8 0,1 1,0 16a8,8 0,1 1,0 -16z"/>
+              <path android:fillColor="#FFD43B" android:pathData="M56,78c0,-10 6,-17 14,-17s14,7 14,17z"/>
+          </vector>
+          __END_OF_FILE__
+          mkdir -p app/src/main/java/com/salim/paaccounts
+          cat > app/src/main/java/com/salim/paaccounts/MainActivity.java <<'__END_OF_FILE__'
+          package com.salim.paaccounts;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.app.DownloadManager;
+          import android.content.ActivityNotFoundException;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.view.Menu;
+          import android.view.MenuItem;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.webkit.CookieManager;
+          import android.webkit.URLUtil;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.EditText;
+          import android.widget.FrameLayout;
+          import android.widget.ProgressBar;
+          import android.widget.Toast;
+
+          import org.json.JSONException;
+          import org.json.JSONObject;
+
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.Iterator;
+          import java.util.List;
+
+          /**
+           * يفتح PythonAnywhere داخل التطبيق، ويحفظ جلسة كل حساب (الكوكيز فقط، لا كلمات مرور)
+           * ليتيح التبديل بين الحسابات بلمسة.
+           */
+          public class MainActivity extends Activity {
+
+              private static final String[] DOMAINS = {
+                      "https://www.pythonanywhere.com",
+                      "https://eu.pythonanywhere.com"
+              };
+              private static final String LOGIN_URL = "https://www.pythonanywhere.com/login/";
+              private static final int FILE_REQ = 1001;
+
+              private static final int M_SWITCH = 1, M_SAVE = 2, M_NEW = 3, M_DELETE = 4, M_RELOAD = 5;
+
+              private WebView web;
+              private ProgressBar progress;
+              private SharedPreferences prefs;
+              private ValueCallback<Uri[]> fileCallback;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  prefs = getSharedPreferences("accounts", MODE_PRIVATE);
+
+                  FrameLayout root = new FrameLayout(this);
+                  web = new WebView(this);
+                  progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                  progress.setMax(100);
+                  root.addView(web, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                  root.addView(progress, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
+                  setContentView(root);
+
+                  setupWeb();
+                  updateTitle();
+
+                  if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(
+                          Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7);
+                  }
+
+                  if (state != null) {
+                      web.restoreState(state);
+                  } else {
+                      web.loadUrl(startUrl());
+                  }
+              }
+
+              // ---------------------------------------------------------------- WebView
+
+              private void setupWeb() {
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setLoadWithOverviewMode(true);
+                  s.setUseWideViewPort(true);
+                  s.setBuiltInZoomControls(true);
+                  s.setDisplayZoomControls(false);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+
+                  CookieManager cm = CookieManager.getInstance();
+                  cm.setAcceptCookie(true);
+                  cm.setAcceptThirdPartyCookies(web, true);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                          Uri u = req.getUrl();
+                          String scheme = u.getScheme();
+                          if ("http".equals(scheme) || "https".equals(scheme)) return false;
+                          openExternal(u);
+                          return true;
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          CookieManager.getInstance().flush();
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onProgressChanged(WebView view, int p) {
+                          progress.setProgress(p);
+                          progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+                      }
+
+                      @Override
+                      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb,
+                                                       FileChooserParams params) {
+                          if (fileCallback != null) fileCallback.onReceiveValue(null);
+                          fileCallback = cb;
+                          try {
+                              startActivityForResult(params.createIntent(), FILE_REQ);
+                          } catch (ActivityNotFoundException e) {
+                              fileCallback = null;
+                              toast("لا يوجد تطبيق لاختيار الملفات");
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
+
+                  web.setDownloadListener((url, ua, disposition, mime, length) ->
+                          download(url, ua, disposition, mime));
+              }
+
+              private void download(String url, String ua, String disposition, String mime) {
+                  try {
+                      String name = URLUtil.guessFileName(url, disposition, mime);
+                      DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                      String c = CookieManager.getInstance().getCookie(url);
+                      if (c != null) req.addRequestHeader("Cookie", c);
+                      req.addRequestHeader("User-Agent", ua);
+                      req.setMimeType(mime);
+                      req.setTitle(name);
+                      req.setNotificationVisibility(
+                              DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                      req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+                      ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
+                      toast("جارٍ تنزيل " + name);
+                  } catch (Exception e) {
+                      openExternal(Uri.parse(url));
+                  }
+              }
+
+              private void openExternal(Uri u) {
+                  try {
+                      startActivity(new Intent(Intent.ACTION_VIEW, u));
+                  } catch (ActivityNotFoundException ignored) {
+                      toast("لا يمكن فتح الرابط");
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  if (requestCode == FILE_REQ && fileCallback != null) {
+                      fileCallback.onReceiveValue(
+                              WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+                      fileCallback = null;
+                      return;
+                  }
+                  super.onActivityResult(requestCode, resultCode, data);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack();
+                  else super.onBackPressed();
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle out) {
+                  super.onSaveInstanceState(out);
+                  web.saveState(out);
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  // تحديث جلسة الحساب الحالي تلقائياً حتى تبقى الكوكيز صالحة
+                  String cur = current();
+                  if (cur != null && loggedIn()) storeCurrent(cur);
+                  CookieManager.getInstance().flush();
+              }
+
+              // ---------------------------------------------------------------- Menu
+
+              @Override
+              public boolean onCreateOptionsMenu(Menu menu) {
+                  menu.add(0, M_SWITCH, 0, "الحسابات").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                  menu.add(0, M_SAVE, 1, "حفظ الحساب الحالي");
+                  menu.add(0, M_NEW, 2, "إضافة حساب جديد");
+                  menu.add(0, M_DELETE, 3, "حذف حساب محفوظ");
+                  menu.add(0, M_RELOAD, 4, "تحديث الصفحة");
+                  return true;
+              }
+
+              @Override
+              public boolean onOptionsItemSelected(MenuItem item) {
+                  switch (item.getItemId()) {
+                      case M_SWITCH: askSwitch(); return true;
+                      case M_SAVE: askSave(); return true;
+                      case M_NEW: addNew(); return true;
+                      case M_DELETE: askDelete(); return true;
+                      case M_RELOAD: web.reload(); return true;
+                  }
+                  return super.onOptionsItemSelected(item);
+              }
+
+              // ---------------------------------------------------------------- Accounts
+
+              private void askSave() {
+                  if (!loggedIn()) {
+                      toast("سجّل الدخول أولاً ثم احفظ الحساب");
+                      return;
+                  }
+                  final EditText input = new EditText(this);
+                  input.setSingleLine();
+                  input.setHint("اسم الحساب");
+                  String cur = current();
+                  input.setText(cur != null ? cur : guessUser());
+                  new AlertDialog.Builder(this)
+                          .setTitle("حفظ الحساب الحالي")
+                          .setView(input)
+                          .setPositiveButton("حفظ", (d, w) -> {
+                              String name = input.getText().toString().trim();
+                              if (name.isEmpty()) name = "حساب " + (names().size() + 1);
+                              storeCurrent(name);
+                              setCurrent(name);
+                              toast("تم حفظ «" + name + "»");
+                          })
+                          .setNegativeButton("إلغاء", null)
+                          .show();
+              }
+
+              private void askSwitch() {
+                  final List<String> names = names();
+                  if (names.isEmpty()) {
+                      new AlertDialog.Builder(this)
+                              .setTitle("لا توجد حسابات محفوظة")
+                              .setMessage("سجّل الدخول بحسابك، ثم اختر «حفظ الحساب الحالي» من القائمة.")
+                              .setPositiveButton("حفظ الآن", (d, w) -> askSave())
+                              .setNegativeButton("لاحقاً", null)
+                              .show();
+                      return;
+                  }
+                  String cur = current();
+                  String[] labels = new String[names.size() + 1];
+                  for (int i = 0; i < names.size(); i++) {
+                      String n = names.get(i);
+                      labels[i] = (n.equals(cur) ? "✓ " : "    ") + n;
+                  }
+                  labels[names.size()] = "＋ إضافة حساب جديد";
+                  new AlertDialog.Builder(this)
+                          .setTitle("تبديل الحساب")
+                          .setItems(labels, (d, i) -> {
+                              if (i == names.size()) addNew();
+                              else switchTo(names.get(i));
+                          })
+                          .show();
+              }
+
+              private void switchTo(final String name) {
+                  String cur = current();
+                  if (cur != null && !cur.equals(name) && loggedIn()) storeCurrent(cur);
+
+                  final JSONObject acc = accounts().optJSONObject(name);
+                  if (acc == null) return;
+                  final CookieManager cm = CookieManager.getInstance();
+                  cm.removeAllCookies(done -> {
+                      String firstDomain = DOMAINS[0];
+                      JSONObject ck = acc.optJSONObject("cookies");
+                      if (ck != null) {
+                          Iterator<String> it = ck.keys();
+                          boolean first = true;
+                          while (it.hasNext()) {
+                              String domain = it.next();
+                              if (first) { firstDomain = domain; first = false; }
+                              for (String pair : ck.optString(domain).split(";")) {
+                                  pair = pair.trim();
+                                  if (!pair.isEmpty()) {
+                                      cm.setCookie(domain, pair + "; Path=/; Max-Age=31536000; Secure");
+                                  }
+                              }
+                          }
+                      }
+                      cm.flush();
+                      setCurrent(name);
+                      web.loadUrl(acc.optString("url", firstDomain + "/"));
+                      toast("الحساب الحالي: " + name);
+                  });
+              }
+
+              private void addNew() {
+                  String cur = current();
+                  if (cur != null && loggedIn()) storeCurrent(cur);
+                  final CookieManager cm = CookieManager.getInstance();
+                  cm.removeAllCookies(done -> {
+                      cm.flush();
+                      setCurrent(null);
+                      web.loadUrl(LOGIN_URL);
+                      toast("سجّل الدخول بالحساب الجديد ثم اختر «حفظ الحساب الحالي»");
+                  });
+              }
+
+              private void askDelete() {
+                  final List<String> names = names();
+                  if (names.isEmpty()) {
+                      toast("لا توجد حسابات محفوظة");
+                      return;
+                  }
+                  new AlertDialog.Builder(this)
+                          .setTitle("حذف حساب محفوظ")
+                          .setItems(names.toArray(new String[0]), (d, i) -> {
+                              final String n = names.get(i);
+                              new AlertDialog.Builder(this)
+                                      .setMessage("حذف «" + n + "» من التطبيق؟ (لن يُحذف حسابك من الموقع)")
+                                      .setPositiveButton("حذف", (d2, w) -> {
+                                          JSONObject all = accounts();
+                                          all.remove(n);
+                                          saveAccounts(all);
+                                          if (n.equals(current())) setCurrent(null);
+                                          toast("تم الحذف");
+                                      })
+                                      .setNegativeButton("إلغاء", null)
+                                      .show();
+                          })
+                          .show();
+              }
+
+              /** يحفظ كوكيز الجلسة الحالية تحت هذا الاسم. */
+              private void storeCurrent(String name) {
+                  try {
+                      JSONObject all = accounts();
+                      JSONObject old = all.optJSONObject(name);
+                      JSONObject snap = snapshot();
+                      if (!hasSession(snap)) return;
+
+                      String user = guessUser();
+                      String oldUser = old != null ? old.optString("user", "") : "";
+                      // حماية: لا تكتب جلسة مستخدم آخر فوق حساب محفوظ باسم مختلف
+                      if (!oldUser.isEmpty() && !user.isEmpty() && !oldUser.equals(user)) return;
+                      snap.put("user", user.isEmpty() ? oldUser : user);
+                      if (!snap.has("url") && old != null && old.has("url")) {
+                          snap.put("url", old.getString("url"));
+                      }
+                      all.put(name, snap);
+                      saveAccounts(all);
+                  } catch (JSONException ignored) {
+                  }
+              }
+
+              private JSONObject snapshot() throws JSONException {
+                  CookieManager cm = CookieManager.getInstance();
+                  cm.flush();
+                  JSONObject cookies = new JSONObject();
+                  for (String d : DOMAINS) {
+                      String c = cm.getCookie(d);
+                      if (c != null && c.contains("sessionid=")) cookies.put(d, c);
+                  }
+                  JSONObject o = new JSONObject();
+                  o.put("cookies", cookies);
+                  String url = web.getUrl();
+                  if (url != null && url.contains("pythonanywhere.com") && !url.contains("/login")
+                          && !url.contains("/logout")) {
+                      o.put("url", url);
+                  }
+                  return o;
+              }
+
+              private boolean hasSession(JSONObject snap) {
+                  JSONObject ck = snap.optJSONObject("cookies");
+                  return ck != null && ck.length() > 0;
+              }
+
+              private boolean loggedIn() {
+                  CookieManager cm = CookieManager.getInstance();
+                  for (String d : DOMAINS) {
+                      String c = cm.getCookie(d);
+                      if (c != null && c.contains("sessionid=")) return true;
+                  }
+                  return false;
+              }
+
+              /** يستخرج اسم المستخدم من روابط مثل /user/NAME/ */
+              private String guessUser() {
+                  String url = web.getUrl();
+                  if (url == null) return "";
+                  List<String> seg = Uri.parse(url).getPathSegments();
+                  if (seg.size() >= 2 && "user".equals(seg.get(0))) return seg.get(1);
+                  return "";
+              }
+
+              private String startUrl() {
+                  String cur = current();
+                  if (cur != null) {
+                      JSONObject acc = accounts().optJSONObject(cur);
+                      if (acc != null && acc.has("url")) return acc.optString("url");
+                  }
+                  return loggedIn() ? DOMAINS[0] + "/" : LOGIN_URL;
+              }
+
+              private JSONObject accounts() {
+                  try {
+                      return new JSONObject(prefs.getString("data", "{}"));
+                  } catch (JSONException e) {
+                      return new JSONObject();
+                  }
+              }
+
+              private void saveAccounts(JSONObject o) {
+                  prefs.edit().putString("data", o.toString()).apply();
+              }
+
+              private List<String> names() {
+                  List<String> list = new ArrayList<>();
+                  Iterator<String> it = accounts().keys();
+                  while (it.hasNext()) list.add(it.next());
+                  Collections.sort(list, String.CASE_INSENSITIVE_ORDER);
+                  return list;
+              }
+
+              private String current() {
+                  return prefs.getString("current", null);
+              }
+
+              private void setCurrent(String name) {
+                  if (name == null) prefs.edit().remove("current").apply();
+                  else prefs.edit().putString("current", name).apply();
+                  updateTitle();
+              }
+
+              private void updateTitle() {
+                  String cur = current();
+                  setTitle(cur == null ? "PythonAnywhere" : "PA • " + cur);
+              }
+
+              // ---------------------------------------------------------------- utils
+
+              private int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              private void toast(String s) {
+                  Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+              }
+          }
+          __END_OF_FILE__
+          echo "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" | base64 -d > app/signing.keystore
+
+      - name: Build APK
+        working-directory: proj
+        run: gradle assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: cp proj/app/build/outputs/apk/release/app-release.apk PA-Accounts.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PA-Accounts-apk
+          path: PA-Accounts.apk
+
+      - name: Publish download link (Releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest PA-Accounts.apk --title "PA Accounts APK" --notes "حمّل PA-Accounts.apk وثبّته على هاتفك." --target ${{ github.sha }}
