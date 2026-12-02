@@ -478,14 +478,23 @@ async function showFiles(job, runs, jobs) {
   setStage('files');
   // البحث عن الإصدار (Release) الذي أنشأه الـ workflow
   let assets = [];
-  for (let i = 0; i < 5 && !assets.length; i++) {
-    if (i) await sleep(3000);
-    try {
-      const { data } = await gh('GET', `/repos/${job.full}/releases?per_page=10`, null, { quiet: true });
-      const tags = runs.map(r => 'build-' + r.run_number);
-      const rel = data.find(x => tags.includes(x.tag_name));
-      if (rel) assets = rel.assets || [];
-    } catch {}
+  const tags = runs.map(r => 'build-' + r.run_number);
+  const hasRelease = jobs.some(j => (j.steps || []).some(s => /release/i.test(s.name) && s.conclusion === 'success'));
+  for (let i = 0; i < (hasRelease ? 20 : 3) && !assets.length; i++) {
+    if (i) { await sleep(4000); if (i === 1) log('⏳ انتظار ظهور ملفات الإصدار...'); }
+    for (const tag of tags) {
+      try {
+        const { data } = await gh('GET', `/repos/${job.full}/releases/tags/${encodeURIComponent(tag)}`, null, { quiet: true, tries: 2 });
+        if (data.assets && data.assets.length) { assets = data.assets; break; }
+      } catch {}
+    }
+    if (!assets.length) {
+      try {
+        const { data } = await gh('GET', `/repos/${job.full}/releases?per_page=10`, null, { quiet: true, tries: 2 });
+        const rel = data.find(x => tags.includes(x.tag_name));
+        if (rel && rel.assets) assets = rel.assets;
+      } catch {}
+    }
   }
   setStage('done');
   res.append(el('b', { textContent: '🎉 تم البناء بنجاح!' }));
@@ -497,8 +506,13 @@ async function showFiles(job, runs, jobs) {
     }
     res.append(el('p', { className: 'muted', textContent: 'يفتح التنزيل في المتصفح. إن كان المستودع خاصًا يجب أن تكون مسجّلًا في GitHub داخل المتصفح. بعد التنزيل افتح ملف APK للتثبيت (قد يطلب الهاتف السماح بالتثبيت من مصادر غير معروفة).' }));
   } else {
-    res.append(el('p', {}, 'الملفات موجودة في صفحة البناء (قسم Artifacts): ',
-      el('a', { href: runs[0].html_url, target: '_blank', rel: 'noopener', textContent: 'افتح على GitHub ↗' })));
+    if (hasRelease) {
+      res.append(el('p', {}, 'ملف التطبيق منشور في صفحة الإصدارات (أحدث إصدار في الأعلى):'),
+        el('a', { className: 'btn primary wide', href: `https://github.com/${job.full}/releases`, target: '_blank', rel: 'noopener', textContent: '⬇️ فتح صفحة الإصدارات' }));
+    } else {
+      res.append(el('p', {}, 'الملفات موجودة في صفحة البناء (قسم Artifacts): ',
+        el('a', { href: runs[0].html_url, target: '_blank', rel: 'noopener', textContent: 'افتح على GitHub ↗' })));
+    }
   }
 }
 
