@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GH Builder</title>
+<style>
+  :root{
+    --bg:#0d1016; --panel:#151922; --line:#252b38; --text:#e8eaf0; --muted:#8a93a8;
+    --accent:#3ddc97; --accent-ink:#04140c; --warn:#f5a524; --err:#ff6b6b; --field:#0f1219; --run:#58a6ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:16px 26px;border-bottom:1px solid var(--line)}
+  .logo{width:40px;height:40px;border-radius:10px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:800}
+  header h1{margin:0;font-size:18px} header p{margin:0;color:var(--muted);font-size:12.5px}
+  .user{margin-inline-start:auto;display:flex;align-items:center;gap:10px}
+  .user img{width:32px;height:32px;border-radius:50%}
+  main{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 26px 30px;max-width:1300px;margin:auto}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  h2{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 12px}
+  .stack>*+*{margin-top:16px}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:10px 0 4px}
+  input[type=text],input[type=password],input[type=number],select,textarea{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);font:inherit}
+  textarea{font:12.5px/1.55 Consolas,monospace;direction:ltr;text-align:left;min-height:260px;resize:vertical;tab-size:2}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .row{display:flex;gap:8px;align-items:center} .row>input,.row>select{flex:1}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  button{font:inherit;border:1px solid var(--line);background:#1f2430;color:var(--text);padding:8px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+  button:hover{border-color:#3d4456} button:disabled{opacity:.5;cursor:not-allowed}
+  .primary{background:var(--accent);color:var(--accent-ink);border:none;font-weight:700}
+  .go{width:100%;margin-top:14px;padding:13px;font-size:15px}
+  .chk{display:flex;gap:8px;align-items:center;color:var(--text);margin:8px 0;font-size:13.5px;cursor:pointer}
+  .chk input{accent-color:var(--accent);width:16px;height:16px}
+  .muted{color:var(--muted);font-size:12.5px} a{color:var(--run)}
+  .info{background:#10161f;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px}
+  .badge{display:inline-block;padding:2px 9px;border-radius:99px;background:#1d3a2c;color:var(--accent);font-size:12px}
+  .warnbox{background:#2b2210;border:1px solid #5c4614;color:#f3d28a;border-radius:8px;padding:8px 12px;margin-top:10px;font-size:13px}
+  .seg{display:flex;gap:6px;margin-bottom:6px} .seg label{margin:0;flex:1}
+  .seg input{display:none} .seg span{display:block;text-align:center;padding:8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;color:var(--text)}
+  .seg input:checked+span{border-color:var(--accent);background:#14261d}
+  .stages{display:flex;gap:6px;margin-bottom:12px}
+  .stages div{flex:1;text-align:center;padding:7px 4px;border-radius:8px;background:var(--field);border:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+  .stages .on{border-color:var(--run);color:var(--run);background:#0f1a2a}
+  .stages .ok{border-color:#1f5a40;color:var(--accent);background:#10211a}
+  .stages .bad{border-color:#6b2a2e;color:var(--err);background:#24131a}
+  .bar{height:6px;background:var(--field);border-radius:9px;overflow:hidden;margin:6px 0 2px} .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  #jobs{font-size:13px} .job{margin:8px 0} .job b{display:block;margin-bottom:3px}
+  .step{display:flex;gap:8px;padding:1px 6px;color:var(--muted)} .step.in_progress{color:var(--run)} .step.success{color:var(--text)} .step.failure{color:var(--err)}
+  #log{height:200px;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.7 Consolas,monospace;white-space:pre-wrap}
+  .result{margin-top:12px;padding:12px;border-radius:8px;display:none}
+  .result.ok{display:block;background:#10211a;border:1px solid #1f5a40}
+  .result.bad{display:block;background:#24131a;border:1px solid #6b2a2e}
+  .result pre{max-height:320px;overflow:auto;direction:ltr;text-align:left;background:#0b0d12;padding:10px;border-radius:6px;font-size:11.5px;white-space:pre-wrap}
+  .result ul{margin:6px 0;padding-inline-start:20px;direction:ltr;text-align:left;font-size:12.5px;word-break:break-all}
+  .hidden{display:none!important}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">GH</div>
+  <div><h1>GH Builder</h1><p>ارفع مشروعك ← GitHub Actions يبنيه ← ينزل التطبيق إلى جهازك</p></div>
+  <div class="user hidden" id="userBox"><img id="avatar" alt=""><span id="login"></span><button id="logout">خروج</button></div>
+</header>
+
+<main>
+  <div class="stack">
+    <section id="loginSec">
+      <h2>١ — الاتصال بحساب GitHub</h2>
+      <p class="muted" style="margin:0">
+        أنشئ "توكن" من حسابك:
+        <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=GH%20Builder" target="_blank" rel="noopener">اضغط هنا</a>
+        ← اختر مدة الصلاحية ← <b>Generate token</b> ← انسخه والصقه هنا. (الصلاحيات repo و workflow محددة تلقائيًا)
+      </p>
+      <label>التوكن (Personal access token)</label>
+      <div class="row"><input type="password" id="token" placeholder="ghp_..." autocomplete="off"><button class="primary" id="loginBtn">دخول</button></div>
+      <label class="chk"><input type="checkbox" id="remember" checked> تذكّر التوكن على هذا الجهاز</label>
+      <div id="loginMsg"></div>
+    </section>
+
+    <section>
+      <h2>٢ — المشروع</h2>
+      <label>مجلد المشروع (أو ملف HTML)</label>
+      <div class="row">
+        <input type="text" id="path" placeholder="D:\Projects\MyApp">
+        <button id="browseDir">مجلد…</button>
+        <button id="browseFile">ملف HTML…</button>
+      </div>
+      <div id="analysis" class="info hidden"></div>
+      <label>نوع البناء</label>
+      <select id="type"></select>
+
+      <div id="optHtml" class="opts hidden">
+        <div class="grid">
+          <div><label>اسم البرنامج</label><input type="text" id="appName"></div>
+          <div><label>الإصدار</label><input type="text" id="version" value="1.0.0"></div>
+          <div><label>صفحة البداية</label><select id="htmlEntry"></select></div>
+          <div class="exeOnly"><label>حجم النافذة (عرض × ارتفاع)</label><div class="row"><input type="number" id="width" value="1200"><input type="number" id="height" value="800"></div></div>
+        </div>
+        <label class="chk exeOnly"><input type="checkbox" id="maximized"> تبدأ النافذة مكبّرة</label>
+        <p class="muted" id="htmlOut">الناتج: مثبّت Setup.exe + نسخة محمولة Portable.exe</p>
+      </div>
+      <div id="optPython" class="opts hidden">
+        <div class="grid">
+          <div><label>اسم البرنامج (حروف لاتينية)</label><input type="text" id="pyName"></div>
+          <div><label>الملف الرئيسي</label><select id="pyEntry"></select></div>
+        </div>
+        <label class="chk"><input type="checkbox" id="noConsole"> إخفاء نافذة الأوامر (لبرامج الواجهات الرسومية)</label>
+      </div>
+      <div id="optFlutter" class="opts hidden">
+        <label>المنصة</label>
+        <select id="flutterTarget"><option value="apk">أندرويد APK</option><option value="windows">ويندوز</option></select>
+      </div>
+      <div id="optAndroid" class="opts hidden">
+        <div class="grid">
+          <div><label>نوع الـ APK</label><select id="androidTask"><option value="assembleDebug">Debug (جاهز للتثبيت مباشرة)</option><option value="assembleRelease">Release (يحتاج توقيعًا)</option></select></div>
+          <div><label>نسخة Java</label><select id="javaVersion"><option>17</option><option>21</option><option>11</option></select></div>
+        </div>
+      </div>
+
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">مجلدات وملفات مستثناة من الرفع</summary>
+        <input type="text" id="excludes" style="margin-top:6px">
+        <div class="muted">افصل بفاصلة. يمكن استخدام أنماط مثل ‎*.zip‎ أو ‎*.exe</div>
+      </details>
+    </section>
+
+    <section>
+      <h2>٣ — المستودع على GitHub</h2>
+      <div class="seg">
+        <label><input type="radio" name="repoMode" value="existing" checked><span>مستودع موجود</span></label>
+        <label><input type="radio" name="repoMode" value="new"><span>مستودع جديد</span></label>
+      </div>
+      <div id="repoExisting">
+        <div class="row"><select id="repo"><option value="">— سجّل الدخول أولًا —</option></select><button id="reloadRepos" title="تحديث">↻</button></div>
+      </div>
+      <div id="repoNew" class="hidden">
+        <label>اسم المستودع (حروف لاتينية)</label>
+        <input type="text" id="newRepo" placeholder="my-app">
+        <label class="chk"><input type="checkbox" id="newPrivate" checked> مستودع خاص (Private)</label>
+      </div>
+      <label class="chk"><input type="checkbox" id="replace" checked> استبدال محتوى المستودع بمحتوى المجلد (موصى به)</label>
+      <p class="muted" style="margin:0">ملاحظة: الحساب المجاني يحصل على 2000 دقيقة بناء شهريًا للمستودعات الخاصة، وغير محدودة للعامة.</p>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section>
+      <h2>٤ — ملف الـ Workflow <span class="muted">(يمكنك تعديله)</span></h2>
+      <textarea id="yaml" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px"><button id="regen">إعادة التوليد</button><span class="muted">يُحفظ في ‎.github/workflows/gh-builder.yml</span></div>
+      <label>مجلد حفظ التطبيق الناتج</label>
+      <div class="row"><input type="text" id="outputDir"><button id="browseOut">مجلد…</button></div>
+      <button class="primary go" id="go">🚀 رفع وبناء وتنزيل</button>
+    </section>
+
+    <section>
+      <h2>التقدّم</h2>
+      <div class="stages" id="stages">
+        <div data-s="upload">رفع</div><div data-s="queue">انتظار</div><div data-s="build">بناء</div><div data-s="download">تنزيل</div><div data-s="done">تم</div>
+      </div>
+      <div id="progWrap" class="hidden"><div class="muted" id="progLabel"></div><div class="bar"><i id="progBar"></i></div></div>
+      <div class="row" style="justify-content:space-between">
+        <span class="muted" id="elapsed"></span>
+        <span><a id="runLink" class="hidden" target="_blank" rel="noopener">فتح البناء على GitHub</a> <button id="cancel" class="hidden">إلغاء</button></span>
+      </div>
+      <div id="jobs"></div>
+      <label>السجل</label>
+      <div id="log"></div>
+      <div class="result" id="result"></div>
+    </section>
+  </div>
+</main>
+<script>window.KEY = "__KEY__";</script>
+<script src="app.js"></script>
+</body>
+</html>
