@@ -1,4 +1,4 @@
-name: Build Android (GH Builder)
+name: Build HTML APK (GH Builder)
 on: [push, workflow_dispatch]
 permissions:
   contents: write
@@ -13,18 +13,21 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: current
+          gradle-version: '8.9'
       - name: Build APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Collect
         run: |
-          gradle assembleDebug --stacktrace
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk "out/mobile-${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: '**/build/outputs/apk/**/*.apk'
+          path: out/*.apk
           if-no-files-found: error
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }}
-          files: '**/build/outputs/apk/**/*.apk'
+          files: out/*.apk
