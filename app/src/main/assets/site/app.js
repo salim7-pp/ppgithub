@@ -368,7 +368,7 @@ async function kickWorkflows(job, round) {
       const { data: c } = await gh('GET', `/repos/${full}/git/commits/${job.sha}`, null, { quiet: true });
       const { data: nc } = await gh('POST', `/repos/${full}/git/commits`, { message: 'GH Builder: trigger build', tree: c.tree.sha, parents: [job.sha] });
       await gh('PATCH', `/repos/${full}/git/refs/heads/${encodeURIComponent(branch)}`, { sha: nc.sha, force: false });
-      job.sha = nc.sha; store.set('job', job);
+      job.shas = (job.shas || []).concat(job.sha); job.sha = nc.sha; store.set('job', job);
       log('   ⬆️ رفع إضافي لتحريك البناء (' + nc.sha.slice(0, 7) + ')');
       await sleep(3000);
     } catch (e) { log('   ⚠️ الرفع الإضافي: ' + e.message); }
@@ -385,6 +385,26 @@ async function kickWorkflows(job, round) {
     catch (e) { log('   ⚠️ تشغيل ' + n + ': ' + e.message); }
   }
 }
+// البحث عن عمليات البناء الخاصة بهذا الرفع:
+// أولًا ببصمة الرفع (head_sha)، ثم بآخر العمليات التي بدأت بعد الرفع على نفس الفرع
+async function findRuns(st) {
+  const ids = new Set();
+  const out = [];
+  const add = (r) => { if (r && !ids.has(r.id)) { ids.add(r.id); out.push(r); } };
+  try {
+    const { data } = await gh('GET', `/repos/${st.full}/actions/runs?head_sha=${st.sha}&per_page=20`, null, { quiet: true });
+    (data.workflow_runs || []).forEach(add);
+  } catch {}
+  try {
+    const { data } = await gh('GET', `/repos/${st.full}/actions/runs?per_page=20`, null, { quiet: true });
+    const since = st.started - 120000;
+    for (const r of data.workflow_runs || []) {
+      if (r.head_sha === st.sha || ((st.shas || []).includes(r.head_sha)) ||
+          (Date.parse(r.created_at) >= since && (!st.branch || r.head_branch === st.branch))) add(r);
+    }
+  } catch {}
+  return out;
+}
 const ICON = { success: '✔', failure: '✖', cancelled: '⏹', skipped: '–', in_progress: '◌', queued: '·' };
 
 async function monitor(job) {
@@ -395,7 +415,7 @@ async function monitor(job) {
   for (let i = 0; i < 80 && !runs.length; i++) {
     if (cancelled) throw new Error('تم الإيقاف');
     if (i) await sleep(3000);
-    runs = (await gh('GET', `/repos/${job.full}/actions/runs?head_sha=${job.sha}&per_page=20`, null, { quiet: true })).data.workflow_runs || [];
+    runs = await findRuns(job);
     if (!runs.length && job.branch && KICK[i]) {
       log(KICK[i] === 1 ? '🔁 البناء لم يبدأ تلقائيًا (يحدث في المستودعات الجديدة)، تشغيله يدويًا...' : '🔁 محاولة أخرى لتشغيل البناء...');
       await kickWorkflows(job, KICK[i]);
