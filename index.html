@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1016">
+<title>GH Builder</title>
+<style>
+  :root{
+    --bg:#0d1016; --panel:#151922; --line:#262c39; --text:#e8eaf0; --muted:#8b94a9;
+    --accent:#3ddc97; --accent-ink:#04140c; --err:#ff6b6b; --warn:#f5c06a; --field:#0f1219; --run:#58a6ff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text)}
+  body{font:15px/1.6 system-ui,"Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,sans-serif;padding-bottom:40px}
+  header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:12px 16px;background:rgba(13,16,22,.96);border-bottom:1px solid var(--line)}
+  .logo{width:34px;height:34px;border-radius:9px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+  header h1{margin:0;font-size:17px}
+  .user{margin-inline-start:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+  .user img{width:28px;height:28px;border-radius:50%}
+  main{padding:12px 14px;max-width:640px;margin:auto}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  h2{font-size:14px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  h2 .n{width:22px;height:22px;border-radius:50%;background:#20262f;color:var(--muted);display:grid;place-items:center;font-size:12px}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input[type=text],input[type=password],select,textarea{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--text);font:inherit;font-size:16px}
+  textarea{font:12px/1.5 ui-monospace,Consolas,monospace;direction:ltr;text-align:left;min-height:220px}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  button,.btn{font:inherit;border:1px solid var(--line);background:#1f2430;color:var(--text);padding:11px 14px;border-radius:10px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  button:disabled{opacity:.5}
+  .primary{background:var(--accent);color:var(--accent-ink);border:none;font-weight:700}
+  .wide{width:100%}
+  .go{width:100%;padding:15px;font-size:16px;margin-top:6px}
+  .row{display:flex;gap:8px;align-items:center} .row>input,.row>select{flex:1;min-width:0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+  .chk{display:flex;gap:10px;align-items:center;color:var(--text);margin:10px 0;font-size:14px}
+  .chk input{accent-color:var(--accent);width:20px;height:20px;flex:none}
+  .muted{color:var(--muted);font-size:13px} a{color:var(--run)}
+  .pick{display:block;border:1.5px dashed #3a4253;border-radius:12px;padding:20px 12px;text-align:center;color:var(--text)}
+  .pick b{display:block;font-size:15px} .pick small{color:var(--muted)}
+  .pick input{display:none}
+  .info{background:#10161f;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13.5px}
+  .badge{display:inline-block;padding:2px 10px;border-radius:99px;background:#1d3a2c;color:var(--accent);font-size:12.5px}
+  .warnbox{background:#2b2210;border:1px solid #5c4614;color:var(--warn);border-radius:10px;padding:9px 12px;margin-top:10px;font-size:13px}
+  .seg{display:flex;gap:6px} .seg label{margin:0;flex:1}
+  .seg input{display:none} .seg span{display:block;text-align:center;padding:10px;border:1px solid var(--line);border-radius:10px;color:var(--text);font-size:14px}
+  .seg input:checked+span{border-color:var(--accent);background:#14261d}
+  details summary{cursor:pointer;color:var(--muted);font-size:13.5px;padding:4px 0}
+  .stages{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:10px}
+  .stages div{text-align:center;padding:7px 2px;border-radius:8px;background:var(--field);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+  .stages .on{border-color:var(--run);color:var(--run)}
+  .stages .ok{border-color:#1f5a40;color:var(--accent);background:#10211a}
+  .stages .bad{border-color:#6b2a2e;color:var(--err);background:#24131a}
+  .bar{height:6px;background:var(--field);border-radius:9px;overflow:hidden;margin:4px 0} .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  .job b{display:block;font-size:13.5px;margin:6px 0 2px}
+  .step{display:flex;gap:8px;font-size:13px;color:var(--muted);padding:1px 4px}
+  .step.in_progress{color:var(--run)} .step.success{color:var(--text)} .step.failure{color:var(--err)}
+  #log{max-height:180px;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:11.5px/1.7 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin-top:8px}
+  .result{margin-top:12px;padding:12px;border-radius:12px}
+  .result.ok{background:#10211a;border:1px solid #1f5a40}
+  .result.bad{background:#24131a;border:1px solid #6b2a2e}
+  .result pre{max-height:260px;overflow:auto;direction:ltr;text-align:left;background:#0b0d12;padding:8px;border-radius:8px;font-size:11px;white-space:pre-wrap}
+  .asset{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+  .asset span{direction:ltr;word-break:break-all;font-size:13px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">GH</div>
+  <h1>GH Builder</h1>
+  <div class="user hidden" id="userBox"><span id="login"></span><img id="avatar" alt=""></div>
+</header>
+
+<main>
+  <!-- الدخول -->
+  <section id="loginSec">
+    <h2><span class="n">١</span> حساب GitHub</h2>
+    <p class="muted" style="margin:0">
+      أنشئ توكن من <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=GH%20Builder%20Mobile" target="_blank" rel="noopener">هذا الرابط</a>
+      (اختر classic، وفعّل repo و workflow) ثم الصقه هنا.
+    </p>
+    <label>التوكن</label>
+    <input type="password" id="token" placeholder="ghp_..." autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="primary wide" id="loginBtn" style="margin-top:10px">دخول</button>
+    <div id="loginMsg"></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <!-- المشروع -->
+    <section>
+      <h2><span class="n">١</span> المشروع</h2>
+      <label class="pick">
+        <input type="file" id="file" accept=".zip,.html,.htm,application/zip,text/html" multiple>
+        <b>📦 اختر ملف ZIP للمشروع</b>
+        <small id="fileLabel">أو ملف HTML واحد (مع ملفاته إن وجدت)</small>
+      </label>
+      <div id="analysis" class="info hidden"></div>
+      <div id="projOpts" class="hidden">
+        <label>نوع البناء</label>
+        <select id="type"></select>
+        <div id="optHtml" class="hidden">
+          <div class="grid">
+            <div><label>اسم التطبيق</label><input type="text" id="appName"></div>
+            <div><label>الإصدار</label><input type="text" id="version" value="1.0.0" inputmode="decimal"></div>
+          </div>
+          <label>صفحة البداية</label>
+          <select id="htmlEntry"></select>
+        </div>
+        <div id="optPython" class="hidden">
+          <label>الملف الرئيسي</label><select id="pyEntry"></select>
+          <label class="chk"><input type="checkbox" id="noConsole"> إخفاء نافذة الأوامر</label>
+        </div>
+        <div id="optFlutter" class="hidden">
+          <label>المنصة</label>
+          <select id="flutterTarget"><option value="apk">أندرويد APK</option><option value="windows">ويندوز</option></select>
+        </div>
+      </div>
+    </section>
+
+    <!-- المستودع -->
+    <section>
+      <h2><span class="n">٢</span> المستودع</h2>
+      <div class="seg">
+        <label><input type="radio" name="repoMode" value="existing" checked><span>موجود</span></label>
+        <label><input type="radio" name="repoMode" value="new"><span>جديد</span></label>
+      </div>
+      <div id="repoExisting">
+        <div class="row" style="margin-top:10px"><select id="repo"><option value="">جارٍ التحميل…</option></select><button id="reloadRepos" aria-label="تحديث">↻</button></div>
+      </div>
+      <div id="repoNew" class="hidden">
+        <label>اسم المستودع (حروف لاتينية)</label>
+        <input type="text" id="newRepo" placeholder="my-app" autocapitalize="off" spellcheck="false">
+        <label class="chk"><input type="checkbox" id="newPrivate" checked> مستودع خاص</label>
+      </div>
+      <label class="chk"><input type="checkbox" id="replace" checked> استبدال محتوى المستودع بالمشروع</label>
+      <details>
+        <summary>ملف الـ Workflow (متقدم)</summary>
+        <textarea id="yaml" spellcheck="false"></textarea>
+      </details>
+    </section>
+
+    <button class="primary go" id="go">🚀 رفع وبناء</button>
+
+    <!-- التقدم -->
+    <section id="progSec" class="hidden" style="margin-top:12px">
+      <h2><span class="n">٣</span> التقدّم</h2>
+      <div class="stages" id="stages">
+        <div data-s="upload">رفع</div><div data-s="queue">انتظار</div><div data-s="build">بناء</div><div data-s="files">الملفات</div><div data-s="done">تم</div>
+      </div>
+      <div id="progWrap" class="hidden"><div class="muted" id="progLabel"></div><div class="bar"><i id="progBar"></i></div></div>
+      <div class="row" style="justify-content:space-between">
+        <span class="muted" id="elapsed"></span>
+        <span><a id="runLink" class="hidden" target="_blank" rel="noopener">على GitHub ↗</a></span>
+      </div>
+      <div id="jobs"></div>
+      <div id="result"></div>
+      <details style="margin-top:8px"><summary>السجل</summary><div id="log"></div></details>
+      <button id="cancel" class="wide hidden" style="margin-top:10px">إيقاف</button>
+    </section>
+
+    <button id="logout" class="wide" style="margin-top:20px;background:none">تسجيل الخروج</button>
+  </div>
+</main>
+
+<script src="jszip.min.js"></script>
+<script src="templates.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
