@@ -45,7 +45,9 @@ async function gh(method, url, body, opt = {}) {
     const text = await res.text();
     let data; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     if (res.ok) return { data, headers: res.headers };
-    const e = new Error(`GitHub ${res.status}: ${(data && data.message) || res.statusText}`);
+    let m = (data && data.message) || res.statusText;
+    if (/not accessible by personal access token/i.test(m)) m += ' — ' + 'التوكن من نوع fine-grained ولا يملك صلاحية لهذا المستودع أو لإنشاء مستودعات. أنشئ توكن classic مع repo و workflow، ثم سجّل الخروج وادخل به.';
+    const e = new Error(`GitHub ${res.status}: ${m}`);
     e.status = res.status;
     if (res.status >= 500 || res.status === 429 || res.status === 408 || (res.status === 400 && /malformed/i.test(text))) {
       lastErr = e;
@@ -74,7 +76,9 @@ $('loginBtn').onclick = async () => {
   try {
     const { data, headers } = await gh('GET', '/user', null, { token: t, tries: 3 });
     const scopes = headers.get('x-oauth-scopes');
-    if (scopes !== null && !/\bworkflow\b/.test(scopes)) {
+    if (t.startsWith('github_pat_') || scopes === null) {
+      msg.append(el('div', { className: 'warnbox', textContent: 'تنبيه: هذا توكن fine-grained وقد لا يستطيع إنشاء مستودعات أو تشغيل البناء. الأفضل توكن classic مع repo و workflow.' }));
+    } else if (!/\bworkflow\b/.test(scopes)) {
       msg.append(el('div', { className: 'warnbox', textContent: 'تنبيه: التوكن بدون صلاحية workflow — سيفشل الرفع. أنشئ توكن جديد وفعّل repo و workflow.' }));
     }
     token = t; store.set('token', t);
@@ -278,7 +282,7 @@ async function push(cfg) {
     log(`📦 إنشاء مستودع ${cfg.newRepo.name}...`);
     try {
       const { data } = await gh('POST', '/user/repos', { name: cfg.newRepo.name, private: cfg.newRepo.private, auto_init: true, description: 'Created by GH Builder' });
-      full = data.full_name; await sleep(2500);
+      full = data.full_name; log('⏳ انتظار تجهيز المستودع...'); await sleep(8000);
     } catch (e) {
       if (e.status === 422) throw new Error('يوجد مستودع بهذا الاسم. اختره من "موجود" أو غيّر الاسم.');
       throw e;
@@ -348,15 +352,37 @@ async function push(cfg) {
 // ---------------- المتابعة ----------------
 // المستودعات الجديدة المنشأة عبر الـ API قد لا تشغّل Actions عند أول رفع،
 // لذلك نفعّل Actions ونشغّل الـ workflow يدويًا (workflow_dispatch) إن لم يبدأ وحده
-async function kickWorkflows(full, branch, own) {
-  try { await gh('PUT', `/repos/${full}/actions/permissions`, { enabled: true, allowed_actions: 'all' }, { quiet: true, tries: 2 }); } catch {}
-  let names = own ? [] : ['gh-builder.yml'];
-  if (own) {
-    try { const { data } = await gh('GET', `/repos/${full}/actions/workflows?per_page=100`, null, { quiet: true }); names = (data.workflows || []).map(w => w.path.split('/').pop()); } catch {}
+async function kickWorkflows(job, round) {
+  const { full, branch, own } = job;
+  if (round === 1) {
+    try {
+      const { data } = await gh('GET', `/repos/${full}/actions/permissions`, null, { quiet: true, tries: 2 });
+      log('   ℹ️ Actions في المستودع: ' + (data.enabled ? 'مفعّلة' : 'معطّلة'));
+    } catch (e) { log('   ⚠️ قراءة إعدادات Actions: ' + e.message); }
+    try { await gh('PUT', `/repos/${full}/actions/permissions`, { enabled: true, allowed_actions: 'all' }, { quiet: true, tries: 2 }); }
+    catch (e) { log('   ⚠️ تفعيل Actions: ' + e.message); }
   }
+  if (round >= 2) {
+    // رفع إضافي (commit فارغ) يعمل مثل الرفع الثاني إلى مستودع جاهز
+    try {
+      const { data: c } = await gh('GET', `/repos/${full}/git/commits/${job.sha}`, null, { quiet: true });
+      const { data: nc } = await gh('POST', `/repos/${full}/git/commits`, { message: 'GH Builder: trigger build', tree: c.tree.sha, parents: [job.sha] });
+      await gh('PATCH', `/repos/${full}/git/refs/heads/${encodeURIComponent(branch)}`, { sha: nc.sha, force: false });
+      job.sha = nc.sha; store.set('job', job);
+      log('   ⬆️ رفع إضافي لتحريك البناء (' + nc.sha.slice(0, 7) + ')');
+      await sleep(3000);
+    } catch (e) { log('   ⚠️ الرفع الإضافي: ' + e.message); }
+  }
+  let names = own ? [] : ['gh-builder.yml'];
+  try {
+    const { data } = await gh('GET', `/repos/${full}/actions/workflows?per_page=100`, null, { quiet: true });
+    const list = data.workflows || [];
+    if (round === 1) log('   ℹ️ ملفات workflow المسجّلة في GitHub: ' + (list.length ? list.map(w => w.path.split('/').pop() + ' (' + w.state + ')').join('، ') : 'لا شيء بعد'));
+    if (own) names = list.map(w => w.path.split('/').pop());
+  } catch {}
   for (const n of names) {
-    try { await gh('POST', `/repos/${full}/actions/workflows/${encodeURIComponent(n)}/dispatches`, { ref: branch }, { quiet: true, tries: 2 }); }
-    catch (e) { if (e.status && e.status !== 404 && e.status !== 422) log('   ⚠️ ' + e.message); }
+    try { await gh('POST', `/repos/${full}/actions/workflows/${encodeURIComponent(n)}/dispatches`, { ref: branch }, { quiet: true, tries: 2 }); log('   ▶️ طُلب تشغيل ' + n); }
+    catch (e) { log('   ⚠️ تشغيل ' + n + ': ' + e.message); }
   }
 }
 const ICON = { success: '✔', failure: '✖', cancelled: '⏹', skipped: '–', in_progress: '◌', queued: '·' };
@@ -365,16 +391,17 @@ async function monitor(job) {
   setStage('queue');
   $('progSec').classList.remove('hidden');
   let runs = [];
-  for (let i = 0; i < 60 && !runs.length; i++) {
+  const KICK = { 6: 1, 16: 2, 32: 3, 50: 4 };
+  for (let i = 0; i < 80 && !runs.length; i++) {
     if (cancelled) throw new Error('تم الإيقاف');
     if (i) await sleep(3000);
     runs = (await gh('GET', `/repos/${job.full}/actions/runs?head_sha=${job.sha}&per_page=20`, null, { quiet: true })).data.workflow_runs || [];
-    if (!runs.length && job.branch && (i === 6 || i === 20 || i === 35)) {
-      log(i === 6 ? '🔁 البناء لم يبدأ تلقائيًا (يحدث في المستودعات الجديدة)، تشغيله يدويًا...' : '🔁 إعادة محاولة تشغيل البناء...');
-      await kickWorkflows(job.full, job.branch, job.own);
+    if (!runs.length && job.branch && KICK[i]) {
+      log(KICK[i] === 1 ? '🔁 البناء لم يبدأ تلقائيًا (يحدث في المستودعات الجديدة)، تشغيله يدويًا...' : '🔁 محاولة أخرى لتشغيل البناء...');
+      await kickWorkflows(job, KICK[i]);
     }
   }
-  if (!runs.length) throw new Error('لم يبدأ البناء خلال 3 دقائق. افتح المستودع على GitHub ← تبويب Actions وتأكد أنها مفعّلة، ثم أعد المحاولة.');
+  if (!runs.length) throw new Error('لم يبدأ البناء خلال 4 دقائق. افتح المستودع على GitHub ← تبويب Actions وتأكد أنها مفعّلة، ثم أعد المحاولة.');
   $('runLink').href = runs[0].html_url; $('runLink').classList.remove('hidden');
   if (!job.logged) { log('▶️ بدأ البناء'); job.logged = true; store.set('job', job); }
   while (true) {
